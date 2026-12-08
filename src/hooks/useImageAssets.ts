@@ -181,10 +181,11 @@ export function useImageAssets({ markdown, setMarkdown, insertBlock, notify }: U
     }
   }
 
-  function handleDrop(event: ReactDragEvent<HTMLTextAreaElement>) {
+  function handleDrop(event: ReactDragEvent<HTMLElement>) {
     setDragActive(false);
     if (!Array.from(event.dataTransfer.items).some((item) => item.kind === "file")) return;
     event.preventDefault();
+    event.stopPropagation();
     void collectDroppedFiles(event.dataTransfer).then((files) => importFiles(files));
   }
 

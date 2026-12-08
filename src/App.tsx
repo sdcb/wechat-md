@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef } from "react";
 import { EditorPane } from "./components/EditorPane";
+import type { MarkdownEditorHandle } from "./components/EditorPane";
 import { ImageMenu } from "./components/ImageMenu";
 import { PreviewPane } from "./components/PreviewPane";
 import { ToastView } from "./components/ToastView";
@@ -14,28 +15,19 @@ import { buildCopyHtml, buildCopyPlainText, renderMarkdown } from "./markdown/re
 import { defaultTheme } from "./themes/themes";
 
 export default function App() {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<MarkdownEditorHandle>(null);
   const { toast, notify, dismiss } = useToast();
   const { markdown, setMarkdown, saveState } = useDraft();
 
   const insertBlock = useCallback(
     (content: string) => {
-      const textarea = textareaRef.current;
-      const start = textarea?.selectionStart ?? Number.MAX_SAFE_INTEGER;
-      const end = textarea?.selectionEnd ?? start;
-      let caret = 0;
+      if (editorRef.current) {
+        editorRef.current.insertBlock(content);
+        return;
+      }
       setMarkdown((current) => {
-        const safeStart = Math.min(start, current.length);
-        const safeEnd = Math.min(Math.max(end, safeStart), current.length);
-        const before = safeStart > 0 && current[safeStart - 1] !== "\n" ? "\n\n" : "";
-        const after = safeEnd < current.length && current[safeEnd] !== "\n" ? "\n\n" : "";
-        caret = safeStart + before.length + content.length;
-        return `${current.slice(0, safeStart)}${before}${content}${after}${current.slice(safeEnd)}`;
-      });
-      requestAnimationFrame(() => {
-        if (!textarea) return;
-        textarea.focus();
-        textarea.selectionStart = textarea.selectionEnd = caret;
+        const before = current.length > 0 && current[current.length - 1] !== "\n" ? "\n\n" : "";
+        return `${current}${before}${content}`;
       });
     },
     [setMarkdown],
@@ -48,8 +40,8 @@ export default function App() {
   const localImageCount = useMemo(() => getLocalAssetReferences(markdown).length, [markdown]);
   const missingImageCount = images.missingImages.length;
   const clipboard = useClipboard({
+    editorRef,
     markdown,
-    setMarkdown,
     copyHtml,
     copyPlainText,
     localImageCount,
@@ -57,7 +49,7 @@ export default function App() {
     addImageFiles: images.addImageFiles,
     notify,
   });
-  const scroll = useSyncScroll(textareaRef);
+  const scroll = useSyncScroll(editorRef);
 
   return (
     <div className="app">
@@ -69,7 +61,7 @@ export default function App() {
       />
       <main className="workspace">
         <EditorPane
-          textareaRef={textareaRef}
+          editorRef={editorRef}
           markdown={markdown}
           dragActive={images.dragActive}
           toolbar={

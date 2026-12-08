@@ -1,13 +1,14 @@
 import { useState } from "react";
-import type { ClipboardEvent as ReactClipboardEvent, Dispatch, SetStateAction } from "react";
+import type { RefObject } from "react";
+import type { MarkdownEditorHandle } from "../components/EditorPane";
 import { findCodeBlockAtPosition } from "../markdown/codeBlock";
 import { convertPastedHtml } from "../markdown/pasteConverter";
 import { detectPasteContent } from "../markdown/pasteDetector";
 import type { Notify } from "./useToast";
 
 type UseClipboardOptions = {
+  editorRef: RefObject<MarkdownEditorHandle | null>;
   markdown: string;
-  setMarkdown: Dispatch<SetStateAction<string>>;
   copyHtml: string;
   copyPlainText: string;
   localImageCount: number;
@@ -19,8 +20,8 @@ type UseClipboardOptions = {
 export type CopyState = "idle" | "copied";
 
 export function useClipboard({
+  editorRef,
   markdown,
-  setMarkdown,
   copyHtml,
   copyPlainText,
   localImageCount,
@@ -29,19 +30,6 @@ export function useClipboard({
   notify,
 }: UseClipboardOptions) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
-
-  function replaceSelection(textarea: HTMLTextAreaElement, content: string, separateBlocks: boolean) {
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const leading = separateBlocks && start > 0 && markdown[start - 1] !== "\n" ? "\n\n" : "";
-    const trailing = separateBlocks && end < markdown.length && markdown[end] !== "\n" ? "\n\n" : "";
-    const insertion = `${leading}${content}${trailing}`;
-    setMarkdown(`${markdown.slice(0, start)}${insertion}${markdown.slice(end)}`);
-    requestAnimationFrame(() => {
-      textarea.focus();
-      textarea.selectionStart = textarea.selectionEnd = start + insertion.length - trailing.length;
-    });
-  }
 
   async function copyForWechat() {
     try {
@@ -76,23 +64,27 @@ export function useClipboard({
     else notify("已复制，去公众号编辑器粘贴即可", "success");
   }
 
-  function handleEditorPaste(event: ReactClipboardEvent<HTMLTextAreaElement>) {
-    const textarea = event.currentTarget;
-    const plainText = event.clipboardData.getData("text/plain");
-    const html = event.clipboardData.getData("text/html");
-    const imageFiles = Array.from(event.clipboardData.items)
+  function handleEditorPaste(event: ClipboardEvent) {
+    const clipboardData = event.clipboardData;
+    if (!clipboardData) return;
+    const plainText = clipboardData.getData("text/plain");
+    const html = clipboardData.getData("text/html");
+    const imageFiles = Array.from(clipboardData.items)
       .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
       .map((item) => item.getAsFile())
       .filter((file): file is File => Boolean(file));
     if (!plainText.trim() && !html.trim() && imageFiles.length) {
       event.preventDefault();
+      event.stopPropagation();
       void addImageFiles(imageFiles);
       return;
     }
 
-    if (plainText && findCodeBlockAtPosition(markdown, textarea.selectionStart)) {
+    const selectionStart = editorRef.current?.getSelectionOffsets().start ?? 0;
+    if (plainText && findCodeBlockAtPosition(markdown, selectionStart)) {
       event.preventDefault();
-      replaceSelection(textarea, plainText.replace(/\r\n?/g, "\n"), false);
+      event.stopPropagation();
+      editorRef.current?.replaceSelection(plainText.replace(/\r\n?/g, "\n"), false);
       return;
     }
 
@@ -103,7 +95,8 @@ export function useClipboard({
     const content = converted.markdown || plainText;
     if (!content) return;
     event.preventDefault();
-    replaceSelection(textarea, content, content.includes("\n"));
+    event.stopPropagation();
+    editorRef.current?.replaceSelection(content, content.includes("\n"));
     const prefix = detection.type === "word" ? "已将 Word 内容转换为 Markdown" : "已将富文本转换为 Markdown";
     if (converted.localImages)
       notify(`${prefix}。${converted.localImages} 张本地图片待匹配：把图片或所在文件夹拖进编辑区即可`, "warning", 8000);
